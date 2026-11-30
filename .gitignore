@@ -2,8 +2,9 @@
 bot_log.txt
 data/crash_log.txt
 
-# Sensitive config — set these as Railway env vars instead
-# config.py  (keep this — Railway needs it, env vars override values inside)
+# Local secrets. Set the real values as environment variables (Railway
+# Variables tab, or a git-ignored .env). .env.example documents the names.
+.env
 
 # Python cache
 __pycache__/

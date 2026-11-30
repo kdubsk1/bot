@@ -77,7 +77,7 @@ def dump_scorecard(label, d, limit=20):
 # --------------------------------------------------------------- 1. routing
 def check_routing():
     section("1. WHERE ARE MESSAGES ACTUALLY GOING?")
-    pub = os.getenv("CHAT_ID") or ""
+    pub = os.getenv("TELEGRAM_CHAT_ID") or os.getenv("CHAT_ID") or ""
     ctl = os.getenv("CONTROL_CHAT_ID") or ""
     print("  CHAT_ID (public)         : %s" % ("SET" if pub else "NOT SET"))
     print("  CONTROL_CHAT_ID (private): %s" % ("SET" if ctl else "NOT SET"))

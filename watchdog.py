@@ -29,35 +29,63 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).parent
 CRASH_LOG = BASE_DIR / "data" / "crash_log.txt"
-CONFIG_FILE = BASE_DIR / "config.py"
 
 # ── Read Telegram config ──────────────────────────────────────────
-def _get_telegram_config():
-    """Pull token and chat_id from env vars first, then fall back to config.py."""
-    import os as _os
-    token = _os.environ.get("TELEGRAM_TOKEN")
-    chat_id_raw = _os.environ.get("CHAT_ID")
-    if token and chat_id_raw:
-        try:
-            return token, int(chat_id_raw)
-        except ValueError:
-            return token, chat_id_raw
-
-    # Fallback: read from config.py
+def _load_dotenv(path=None):
+    """Load KEY=value lines from a local .env. Existing environment variables win."""
+    env_path = Path(path) if path else BASE_DIR / ".env"
+    if not env_path.is_file():
+        return
     try:
-        with open(CONFIG_FILE) as f:
-            for line in f:
-                if "TELEGRAM_TOKEN" in line and "=" in line:
-                    token = line.split("=", 1)[1].strip().strip('"').strip("'")
-                if "CHAT_ID" in line and "=" in line:
-                    raw = line.split("=", 1)[1].strip().strip('"').strip("'")
-                    try:
-                        chat_id_raw = int(raw)
-                    except ValueError:
-                        chat_id_raw = raw
-    except Exception:
-        pass
-    return token, chat_id_raw
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if not key or key in os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        os.environ[key] = value
+
+
+def _env_first(*names):
+    for name in names:
+        value = os.environ.get(name)
+        if value is not None and str(value).strip():
+            return str(value).strip()
+    return ""
+
+
+def _get_telegram_config():
+    """Read the Telegram token and chat id from the environment only."""
+    _load_dotenv()
+    token = _env_first("TELEGRAM_BOT_TOKEN", "TELEGRAM_TOKEN")
+    chat_raw = _env_first("TELEGRAM_CHAT_ID", "CHAT_ID")
+    missing = []
+    if not token:
+        missing.append("TELEGRAM_BOT_TOKEN (legacy name TELEGRAM_TOKEN is also accepted)")
+    if not chat_raw:
+        missing.append("TELEGRAM_CHAT_ID (legacy name CHAT_ID is also accepted)")
+    if missing:
+        raise RuntimeError(
+            "Missing required environment variable: " + "; ".join(missing)
+        )
+    body = chat_raw[1:] if chat_raw.startswith("-") else chat_raw
+    if not body.isdigit():
+        raise RuntimeError(
+            "TELEGRAM_CHAT_ID (or legacy CHAT_ID) must be an integer chat id"
+        )
+    return token, int(chat_raw)
 
 TELEGRAM_TOKEN, CHAT_ID = _get_telegram_config()
 

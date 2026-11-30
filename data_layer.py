@@ -18,7 +18,7 @@ logger = logging.getLogger("nqcalls.data")
 # Configuration
 # ---------------------------------------------------------------------------
 DATABENTO_API_KEY: Optional[str] = None   # Set to enable Databento for NQ/GC
-TWELVE_DATA_API_KEY = "fef556d1f9244c0f9db09cb9828c26a2"
+# TWELVE_DATA_API_KEY is filled from the environment after os is imported below.
 
 # ---------------------------------------------------------------------------
 # TopstepX (ProjectX Gateway API) — PRIMARY source for NQ/GC futures
@@ -27,6 +27,62 @@ TWELVE_DATA_API_KEY = "fef556d1f9244c0f9db09cb9828c26a2"
 # Topstep support officially approved data-only use from Railway (2026-04-21).
 # This integration is READ-ONLY — NEVER calls order/position/trade endpoints.
 import os as _os
+from pathlib import Path as _Path
+
+
+def _load_dotenv(path=None):
+    """Load KEY=value lines from a local .env. Existing environment variables win."""
+    env_path = _Path(path) if path else _Path(__file__).resolve().parent / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if not key or key in _os.environ:
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        _os.environ[key] = value
+
+
+def _td_key() -> str:
+    """TwelveData API key. Raised only when a TwelveData request is about to be made."""
+    _load_dotenv()
+    key = (
+        _os.environ.get("TWELVEDATA_API_KEY")
+        or _os.environ.get("TWELVE_DATA_API_KEY")
+        or ""
+    ).strip()
+    if not key:
+        raise RuntimeError(
+            "Missing required environment variable: TWELVEDATA_API_KEY "
+            "(legacy name TWELVE_DATA_API_KEY is also accepted)"
+        )
+    return key
+
+
+_load_dotenv()
+TWELVE_DATA_API_KEY = (
+    _os.environ.get("TWELVEDATA_API_KEY")
+    or _os.environ.get("TWELVE_DATA_API_KEY")
+    or ""
+).strip()
+if not TWELVE_DATA_API_KEY:
+    logger.warning(
+        "TWELVEDATA_API_KEY is not set; TwelveData requests will fail until it is"
+    )
 
 TOPSTEPX_API_BASE = "https://api.topstepx.com"
 
@@ -791,6 +847,7 @@ _last_source: Dict[str, str] = {}
 
 def probe_nq_symbol():
     """Try NQ symbol candidates on Twelve Data, set the one that works."""
+    api_key = _td_key()
     for candidate in _TD_NQ_CANDIDATES:
         try:
             resp = _requests.get(
@@ -799,7 +856,7 @@ def probe_nq_symbol():
                     "symbol":     candidate,
                     "interval":   "1h",
                     "outputsize": 5,
-                    "apikey":     TWELVE_DATA_API_KEY,
+                    "apikey":     api_key,
                     "format":     "JSON",
                 },
                 timeout=10,
@@ -820,6 +877,7 @@ def probe_nq_symbol():
 
 def probe_gc_symbol():
     """Try GC symbol candidates on Twelve Data, set the one that works."""
+    api_key = _td_key()
     for candidate in _TD_GC_CANDIDATES:
         try:
             resp = _requests.get(
@@ -828,7 +886,7 @@ def probe_gc_symbol():
                     "symbol":     candidate,
                     "interval":   "1h",
                     "outputsize": 5,
-                    "apikey":     TWELVE_DATA_API_KEY,
+                    "apikey":     api_key,
                     "format":     "JSON",
                 },
                 timeout=10,
@@ -873,6 +931,7 @@ def _fetch_twelvedata(market: str, timeframe: str) -> pd.DataFrame:
 
     logger.info("TwelveData fetch: %s  interval=%s  bars=%d", symbol, interval, outputsize)
 
+    api_key = _td_key()
     try:
         resp = _requests.get(
             "https://api.twelvedata.com/time_series",
@@ -880,7 +939,7 @@ def _fetch_twelvedata(market: str, timeframe: str) -> pd.DataFrame:
                 "symbol": symbol,
                 "interval": interval,
                 "outputsize": outputsize,
-                "apikey": TWELVE_DATA_API_KEY,
+                "apikey": api_key,
                 "format": "JSON",
             },
             timeout=15,
